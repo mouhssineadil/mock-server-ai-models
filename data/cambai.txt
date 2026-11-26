@@ -1,0 +1,141 @@
+Start dubbing or translation:
+curl --request POST \
+  --url https://client.camb.ai/apis/dub \
+  --header 'Content-Type: application/json' \
+  --header 'x-api-key: <api-key>' \
+  --data '
+{
+  "video_url": "<string>",
+  "source_language": 1,
+  "project_name": "<string>",
+  "project_description": "<string>",
+  "folder_id": 2,
+  "target_languages": [
+    1
+  ],
+  "selected_audio_tracks": null,
+  "add_output_as_an_audio_track": null,
+  "chosen_dictionaries": null,
+  "ai_optimization": true
+}
+'
+
+Response:
+{
+  "task_id": "<string>"
+}
+
+Get dubbing or translation Status:
+curl --request GET \
+  --url https://client.camb.ai/apis/dub/{task_id} \
+  --header 'x-api-key: <api-key>'
+
+Response:
+{
+  "status": "SUCCESS",
+  "run_id": 123
+}
+Available options: SUCCESS, PENDING, TIMEOUT, ERROR, PAYMENT_REQUIRED
+
+Get dubbing result:
+curl --request GET \
+  --url https://client.camb.ai/apis/dub-result/{run_id} \
+  --header 'x-api-key: <api-key>'
+
+Response:
+{
+  "video_url": "<string>",
+  "audio_url": "<string>",
+  "transcript": [
+    {
+      "start": 123,
+      "end": 123,
+      "text": "<string>",
+      "speaker": "<string>"
+    }
+  ]
+}
+
+Get translation result:
+curl --request GET \
+  --url 'https://client.camb.ai/apis/transcript/{run_id}/{language}?format_type=type&data_type=file' \
+  --header 'x-api-key: <api-key>'
+
+format_type
+enum<string>
+The format to use for the transcription output. Either srt, vtt or txt. Defaults to txt.
+
+data_type
+enum<string>
+The data type for the transcription being returned. Returns the raw data of the transcription or a presigned url for the file that contains the transcript contents in the specified format.
+
+
+Start transcription:
+
+curl --request POST \
+  --url https://client.camb.ai/apis/transcribe \
+  --header 'Content-Type: multipart/form-data' \
+  --header 'x-api-key: <api-key>' \
+  --form language=1 \.   #required
+  --form 'project_name=<string>' \
+  --form 'project_description=<string>' \
+  --form folder_id=2 \
+  --form file='@example-file' #deprecated\
+  --form media_file='@example-file' \
+  --form 'audio_url=<string>' #deprecated\
+  --form 'media_url=<string>'
+
+Response:
+
+{
+  "task_id": "<string>"
+}
+
+Get Transcription status:
+curl --request GET \
+  --url https://client.camb.ai/apis/transcribe/{task_id} \
+  --header 'x-api-key: <api-key>'
+
+Response:
+{
+  "status": "SUCCESS",
+  "run_id": 123
+}
+Available options: SUCCESS, PENDING, TIMEOUT, ERROR, PAYMENT_REQUIRED
+
+Get Transcription result:
+
+curl --request GET \
+  --url https://client.camb.ai/apis/transcription-result/{run_id}?word_level_timestamps=boolean \
+  --header 'x-api-key: <api-key>'
+
+Response:
+
+{
+  "transcript": [
+    {
+      "start": 123,
+      "end": 123,
+      "text": "<string>",
+      "speaker": "<string>"
+    }
+  ]
+}
+
+
+
+
+For all requests error is just 422:
+
+response like:
+{
+  "detail": [
+    {
+      "loc": [
+        "<string>"
+      ],
+      "msg": "<string>",
+      "type": "<string>"
+    }
+  ]
+}

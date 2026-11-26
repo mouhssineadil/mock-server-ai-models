@@ -1,0 +1,32 @@
+version: '3.8'
+
+services:
+  mock-server:
+    build:
+      context: ..
+      dockerfile: build/Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8000
+      - LOG_LEVEL=info
+      - AUTH_ENABLED=true
+      - BLOB_ACCOUNT_NAME=stmkiouk
+      - BLOB_CONTAINER=mkbrain-upload-folder
+      - SAMPLE_VIDEO_FILENAME=pesi_duration_1_minute.mp4
+      - SAMPLE_VTT_FILENAME=Portal-2025-06-23-Sport-DarioAcc_320x180_400k.vtt
+      - DUBBING_PROCESSING_TIME=10
+      - TRANSCRIPTION_PROCESSING_TIME=5
+      - TRANSLATION_PROCESSING_TIME=7
+    volumes:
+      - ../logs:/app/logs
+      # Keeps issued API keys (data/api_keys.json) across container rebuilds.
+      - ../data:/app/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s

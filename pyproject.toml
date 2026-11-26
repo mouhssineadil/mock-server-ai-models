@@ -1,0 +1,31 @@
+[project]
+name = "server"
+version = "2.1.0"
+description = "Mock server for Lingopal and Camb.AI APIs with full OpenAPI compliance"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "aiofiles>=24.1.0",
+    "azure-storage-blob[aio]>=12.28.0",
+    "fastapi>=0.135.1",
+    "httpx>=0.28.1",
+    "pydantic-settings>=2.13.1",
+    "python-dotenv>=1.2.1",
+    "python-multipart>=0.0.12",
+    "pyyaml>=6.0.3",
+    "uvicorn[standard]>=0.41.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+addopts = "-m 'not live'"
+markers = [
+    "live: integration script that needs a server already running on :8000",
+]

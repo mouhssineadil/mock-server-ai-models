@@ -1,0 +1,18 @@
+version: '3.8'
+
+# Development override configuration
+# Use with:
+#   docker compose -f build/docker-compose.yml -f build/docker-compose.dev.yml up
+
+services:
+  mock-server:
+    build:
+      context: ..
+      dockerfile: build/Dockerfile
+    volumes:
+      - ..:/app  # Mount source code for hot reload
+      - ../logs:/app/logs
+    environment:
+      - RELOAD=true  # Enable auto-reload
+      - LOG_LEVEL=debug
+    command: ["uvicorn", "main:app", "--app-dir", "src", "--host", "0.0.0.0", "--port", "8000", "--reload", "--log-level", "debug"]

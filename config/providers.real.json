@@ -1,0 +1,270 @@
+{
+  "providers": {
+    "lingopal": {
+      "base_url": "https://vod-api.lingopal.ai/v1",
+      "api_key_env": "LINGOPAL_API_KEY",
+
+      "auth": {
+        "type": "api_key",
+        "header_name": "X-API-KEY",
+        "value_template": "{api_key}"
+      },
+
+      "requires_file_upload": true,
+
+      "upload_file": {
+        "url_template": "{base_url}/uploads/",
+        "method": "GET",
+        "headers": {},
+        "upload_type": "presigned",
+        "response_mapping": {
+          "upload_url": "upload_url",
+          "source_url": "source_url"
+        }
+      },
+
+      "start_job": {
+        "url_template": "{base_url}/{job_endpoint}/",
+        "method": "POST",
+        "request_type": "multipart",
+        "headers": {
+        },
+        "body_template": {
+          "name": "{job_name}",
+          "source_url": "{source_url}",
+          "languages": "{languages_csv}",
+          "burn_subtitles": "{burn_subtitles}",
+          "burn_subtitles_on_source": "{burn_subtitles_on_source}",
+          "remove_background_audio": "{remove_background_audio}",
+          "skip_translate": "{skip_translate}",
+          "enhance": "{enhance}",
+          "prepend_ai_warning": "{prepend_ai_warning}",
+          "word_count_per_line": "{word_count_per_line}",
+          "clone_voice": "{clone_voice}"
+        },
+        "body_defaults": {
+          "burn_subtitles": false,
+          "burn_subtitles_on_source": false,
+          "remove_background_audio": false,
+          "skip_translate": false,
+          "enhance": false,
+          "prepend_ai_warning": false,
+          "word_count_per_line": 7,
+          "clone_voice": false
+        },
+        "job_type_overrides": {
+          "transcription": {
+            "_endpoint": "subtitles",
+            "_body_keys": ["source_url", "languages", "name", "word_count_per_line"]
+          },
+          "translation": {
+            "_endpoint": "subtitles",
+            "_body_keys": ["source_url", "languages", "name", "word_count_per_line"]
+          },
+          "dubbing": {
+            "_endpoint": "videos",
+            "clone_voice": true,
+            "_body_keys": ["source_url", "languages", "name", "burn_subtitles", "burn_subtitles_on_source", "remove_background_audio", "enhance", "prepend_ai_warning", "skip_translate", "clone_voice", "word_count_per_line"]
+          }
+        },
+        "response_mapping": {
+          "job_id": "id",
+          "status": "languages"
+        }
+      },
+
+      "get_status": {
+        "url_template": "{base_url}/{job_endpoint}/{job_id}/",
+        "method": "GET",
+        "headers": {},
+        "response_mapping": {
+          "status": "languages",
+          "progress": "languages",
+          "error": "error_message"
+        },
+        "job_type_overrides": {
+          "transcription": {
+            "_endpoint": "subtitles"
+          },
+          "translation": {
+            "_endpoint": "subtitles"
+          },
+          "dubbing": {
+            "_endpoint": "videos"
+          }
+        },
+        "status_calculation": "lingopal_languages"
+      },
+
+      "get_result": {
+        "url_template": "{base_url}/{result_endpoint}/{job_id}/download/{result_type}?language={result_language}",
+        "method": "GET",
+        "headers": {
+          "accept": "text/plain"
+        },
+        "response_mapping": {
+        },
+        "job_type_overrides": {
+          "transcription": {
+            "_endpoint": "subtitles"
+          },
+          "translation": {
+            "_endpoint": "subtitles"
+          },
+          "dubbing": {
+            "_endpoint": "videos"
+          }
+        },
+        "result_type_mapping": {
+          "transcription": "vtt",
+          "translation": "vtt",
+          "dubbing": "mp4"
+        },
+        "language_param_mapping": {
+          "transcription": "source"
+        }
+      },
+
+      "cancel_job": {
+        "url_template": "{base_url}/dub/{job_id}/cancel",
+        "method": "DELETE",
+        "headers": {},
+        "response_mapping": {}
+      },
+
+      "status_mapping": {
+        "pending": ["pending"],
+        "processing": ["processing"],
+        "completed": ["completed"],
+        "failed": ["failed"]
+      },
+
+      "min_poll_interval_seconds": 10,
+      "max_poll_interval_seconds": 120,
+      "poll_interval_multiplier": 1.5,
+      "wait_seconds_per_minute_of_content": 3.0,
+      "supported_job_types": ["transcription", "translation", "dubbing"],
+      "requests_per_minute": 60,
+      "request_timeout_seconds": 30
+    },
+
+    "cambai": {
+      "base_url": "https://client.camb.ai/apis",
+      "api_key_env": "CAMBAI_API_KEY",
+
+      "auth": {
+        "type": "api_key",
+        "header_name": "x-api-key",
+        "value_template": "{api_key}"
+      },
+
+      "requires_file_upload": true,
+      "url_type": "public_url",
+
+      "upload_file": {
+        "url_template": "{base_url}/transcribe",
+        "method": "POST",
+        "headers": {},
+        "upload_type": "multipart",
+        "form_field_name": "media_file",
+        "additional_fields": {
+          "language": "{source_language_id}"
+        },
+        "response_mapping": {
+          "task_id": "task_id"
+        }
+      },
+
+      "start_job": {
+        "url_template": "{base_url}/{job_endpoint}",
+        "method": "POST",
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body_template": {
+          "video_url": "{source_url}",
+          "media_url": "{source_url}",
+          "source_language": "{source_language_id}",
+          "target_languages": "{target_language_ids}",
+          "language": "{source_language_id}"
+        },
+        "job_type_overrides": {
+          "transcription": {
+            "_endpoint": "transcribe",
+            "_use_upload": true,
+            "_body_keys": ["media_url", "language"]
+          },
+          "dubbing": {
+            "_endpoint": "dub",
+            "_body_keys": ["video_url", "source_language", "target_languages"]
+          }
+        },
+        "response_mapping": {
+          "job_id": "task_id",
+          "status": "_pending"
+        }
+      },
+
+      "get_status": {
+        "url_template": "{base_url}/{job_endpoint}/{job_id}",
+        "method": "GET",
+        "headers": {},
+        "job_type_overrides": {
+          "transcription": {
+            "_endpoint": "transcribe"
+          },
+          "dubbing": {
+            "_endpoint": "dub"
+          }
+        },
+        "response_mapping": {
+          "status": "status",
+          "run_id": "run_id",
+          "error": "message"
+        },
+          "status_calculation": "cambai_status"
+      },
+
+      "get_result": {
+        "url_template": "{base_url}/{result_endpoint}/{run_id}",
+        "method": "GET",
+        "headers": {},
+        "job_type_overrides": {
+          "transcription": {
+            "_endpoint": "transcription-result"
+          },
+          "dubbing": {
+            "_endpoint": "dub-result"
+          }
+        },
+        "response_mapping": {
+          "result_url": "video_url",
+          "audio_url": "audio_url",
+          "result_data": "transcript"
+        }
+      },
+
+      "cancel_job": {
+        "url_template": "{base_url}/dub/{job_id}/cancel",
+        "method": "DELETE",
+        "headers": {},
+        "response_mapping": {}
+      },
+
+      "status_mapping": {
+        "pending": ["PENDING"],
+        "processing": ["PROCESSING"],
+        "completed": ["SUCCESS"],
+        "failed": ["ERROR", "TIMEOUT", "PAYMENT_REQUIRED"]
+      },
+
+      "min_poll_interval_seconds": 15,
+      "max_poll_interval_seconds": 180,
+      "poll_interval_multiplier": 1.5,
+      "wait_seconds_per_minute_of_content": 5.0,
+      "supported_job_types": ["transcription", "dubbing"],
+      "requests_per_minute": 30,
+      "request_timeout_seconds": 60
+    }
+  }
+}

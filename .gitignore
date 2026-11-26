@@ -1,0 +1,16 @@
+# Ignore python cache files
+__pycache__/
+*.py[cod]
+# Ignore virtual environment directories
+venv/
+# Ignore .env/
+.env
+
+# Ignore DS_Store files (macOS)
+.DS_Store
+# local plan execution scratch
+.superpowers/
+
+./data/api_keys.json
+./data/credentials.json
+

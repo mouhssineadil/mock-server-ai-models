@@ -1,0 +1,4559 @@
+{
+  "info": {
+    "_postman_id": "f5736cff-d6da-5b7c-b4c4-488ce0d448c6",
+    "name": "Mock Provider API Server (Lingopal + Camb.AI + Azure)",
+    "description": "Scenarios supported by the mock server.\n\n1. Import the collection and the 'Mock Server - Local' environment.\n2. Run '00 - Setup' first: it mints API keys into collection variables.\n3. Run any scenario folder in order (or the whole collection with the Collection Runner). Poll requests repeat automatically in the runner until the job completes; when sending manually, re-send them.\n4. Download requests do not follow redirects, so you can see the 302 and the renamed blob URL in the Location header.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "00 - Setup",
+      "description": "Run first: checks the server and provisions API keys.",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Server is healthy\", function () {",
+                  "    pm.expect(pm.response.json().status).to.eql(\"healthy\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create user (mint API keys)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "users"
+              ]
+            },
+            "description": "Provisions a user and stores its Lingopal/Camb.AI keys in collection variables used by every other request. Run this first.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"postman-{{$timestamp}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set(\"user_id\", body.user_id);",
+                  "pm.collectionVariables.set(\"lingopal_api_key\", body.keys.lingopal);",
+                  "pm.collectionVariables.set(\"cambai_api_key\", body.keys.cambai);",
+                  "pm.collectionVariables.set(\"azure_api_key\", body.keys.azure);",
+                  "pm.test(\"Keys issued for both providers\", function () {",
+                  "    pm.expect(body.keys.lingopal).to.match(/^lp_/);",
+                  "    pm.expect(body.keys.cambai).to.match(/^cb_/);",
+                  "    pm.expect(body.keys.azure).to.match(/^az_/);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List users",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "users"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get user",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/users/{{user_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "users",
+                "{{user_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "type": "noauth"
+      }
+    },
+    {
+      "name": "01 - Lingopal - Dubbing (presigned upload)",
+      "description": "Large-file flow: upload URL → PUT → create job from source_url → poll → download (302 redirect).",
+      "item": [
+        {
+          "name": "1. Get upload URL",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/uploads/?file_ext=mp4",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "uploads",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "file_ext",
+                  "value": "mp4"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set(\"upload_url\", body.upload_url);",
+                  "pm.collectionVariables.set(\"source_url\", body.source_url);",
+                  "pm.collectionVariables.set(\"upload_id\", body.upload_url.replace(/\\/$/, \"\").split(\"/\").pop());"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Check upload (before PUT)",
+          "request": {
+            "method": "HEAD",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/uploads/{{upload_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "uploads",
+                "{{upload_id}}"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Upload is pending\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"X-Upload-Status\")).to.eql(\"pending\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Upload file (PUT)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "video/mp4"
+              }
+            ],
+            "url": {
+              "raw": "{{upload_url}}",
+              "host": [
+                "{{upload_url}}"
+              ]
+            },
+            "description": "Presigned URL: no API key. Switch the body to 'binary' and pick a real file to upload actual bytes.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "fake-video-bytes"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Check upload (after PUT)",
+          "request": {
+            "method": "HEAD",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/uploads/{{upload_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "uploads",
+                "{{upload_id}}"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Upload is completed\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"X-Upload-Status\")).to.eql(\"completed\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Get source",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{source_url}}",
+              "host": [
+                "{{source_url}}"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. Create dubbing job (JSON)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"postman-dub-{{$timestamp}}\",\n  \"languages\": \"es-US,fr-FR\",\n  \"source_url\": \"{{source_url}}\",\n  \"burn_subtitles\": false,\n  \"remove_background_audio\": false,\n  \"prepend_ai_warning\": false,\n  \"context_for_translation\": \"Football match highlights\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set(\"video_id\", body.id);",
+                  "pm.test(\"Job is processing\", function () {",
+                  "    pm.expect(body.id).to.match(/^video_/);",
+                  "    body.languages.forEach(l => pm.expect(l.status).to.eql(\"Processing\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. Get video status (poll)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/{{video_id}}/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                "{{video_id}}",
+                ""
+              ]
+            },
+            "description": "Dubbing takes ~10s. In the runner this request repeats until Completed."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const attemptsKey = \"video_poll_attempts\";",
+                  "const attempts = Number(pm.collectionVariables.get(attemptsKey) || 0);",
+                  "if (pm.response.json().languages.every(l => l.status === \"Completed\")) {",
+                  "    pm.collectionVariables.unset(attemptsKey);",
+                  "    pm.test(\"Job completed\", function () { pm.expect(true).to.be.true; });",
+                  "} else if (attempts < 15) {",
+                  "    // Collection runner: wait 2s and re-run this request until the job is done.",
+                  "    // When sending manually, just click Send again in a few seconds.",
+                  "    pm.collectionVariables.set(attemptsKey, attempts + 1);",
+                  "    setTimeout(function () {}, 2000);",
+                  "    pm.execution.setNextRequest(pm.info.requestId);",
+                  "} else {",
+                  "    pm.collectionVariables.unset(attemptsKey);",
+                  "    pm.test(\"Job completed within 30s\", function () { pm.expect.fail(\"still pending\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. Download dubbed video (mp4)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/{{video_id}}/download/mp4?language=es-US",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                "{{video_id}}",
+                "download",
+                "mp4"
+              ],
+              "query": [
+                {
+                  "key": "language",
+                  "value": "es-US"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 302\", function () {",
+                  "    pm.response.to.have.status(302);",
+                  "});",
+                  "pm.test(\"Location points at the renamed blob copy\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.match(/^https?:\\/\\//);",
+                  "});",
+                  "console.log(\"Download URL:\", pm.response.headers.get(\"Location\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "9. Download video with burned subtitles",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/{{video_id}}/download/mp4?language=fr-FR&burn_subtitles_on_source=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                "{{video_id}}",
+                "download",
+                "mp4"
+              ],
+              "query": [
+                {
+                  "key": "language",
+                  "value": "fr-FR"
+                },
+                {
+                  "key": "burn_subtitles_on_source",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 302\", function () {",
+                  "    pm.response.to.have.status(302);",
+                  "});",
+                  "pm.test(\"Location points at the renamed blob copy\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.match(/^https?:\\/\\//);",
+                  "});",
+                  "console.log(\"Download URL:\", pm.response.headers.get(\"Location\"));",
+                  "pm.test(\"Prefix is dubbed_with_subtitles\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.include(\"dubbed_with_subtitles\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "10. Download audio (mp3)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/{{video_id}}/download/mp3?language=es-US",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                "{{video_id}}",
+                "download",
+                "mp3"
+              ],
+              "query": [
+                {
+                  "key": "language",
+                  "value": "es-US"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 302\", function () {",
+                  "    pm.response.to.have.status(302);",
+                  "});",
+                  "pm.test(\"Location points at the renamed blob copy\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.match(/^https?:\\/\\//);",
+                  "});",
+                  "console.log(\"Download URL:\", pm.response.headers.get(\"Location\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "11. Download subtitles (vtt)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/{{video_id}}/download/vtt?language=es-US",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                "{{video_id}}",
+                "download",
+                "vtt"
+              ],
+              "query": [
+                {
+                  "key": "language",
+                  "value": "es-US"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 302\", function () {",
+                  "    pm.response.to.have.status(302);",
+                  "});",
+                  "pm.test(\"Location points at the renamed blob copy\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.match(/^https?:\\/\\//);",
+                  "});",
+                  "console.log(\"Download URL:\", pm.response.headers.get(\"Location\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "12. Download subtitles (srt)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/{{video_id}}/download/srt?language=fr-FR",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                "{{video_id}}",
+                "download",
+                "srt"
+              ],
+              "query": [
+                {
+                  "key": "language",
+                  "value": "fr-FR"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 302\", function () {",
+                  "    pm.response.to.have.status(302);",
+                  "});",
+                  "pm.test(\"Location points at the renamed blob copy\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.match(/^https?:\\/\\//);",
+                  "});",
+                  "console.log(\"Download URL:\", pm.response.headers.get(\"Location\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        }
+      ],
+      "auth": {
+        "type": "apikey",
+        "apikey": [
+          {
+            "key": "key",
+            "value": "X-API-Key",
+            "type": "string"
+          },
+          {
+            "key": "value",
+            "value": "{{lingopal_api_key}}",
+            "type": "string"
+          },
+          {
+            "key": "in",
+            "value": "header",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "02 - Lingopal - Dubbing (source_url)",
+      "description": "",
+      "item": [
+        {
+          "name": "Create dubbing job (external source_url)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "postman-url-{{$timestamp}}",
+                  "type": "text"
+                },
+                {
+                  "key": "languages",
+                  "value": "it-IT,pt-BR",
+                  "type": "text"
+                },
+                {
+                  "key": "source_url",
+                  "value": "https://stmkiouk.blob.core.windows.net/mkbrain-upload-folder/pesi_duration_1_minute.mp4",
+                  "type": "text"
+                },
+                {
+                  "key": "subtitles_file_urls",
+                  "value": "https://example.com/a.vtt,https://example.com/b.vtt",
+                  "type": "text"
+                },
+                {
+                  "key": "skip_translate",
+                  "value": "false",
+                  "type": "text"
+                },
+                {
+                  "key": "experimental_force_accent",
+                  "value": "neutral",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set(\"video_id\", body.id);",
+                  "pm.test(\"Job is processing\", function () {",
+                  "    pm.expect(body.id).to.match(/^video_/);",
+                  "    body.languages.forEach(l => pm.expect(l.status).to.eql(\"Processing\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get video status (poll)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/{{video_id}}/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                "{{video_id}}",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const attemptsKey = \"video_poll_attempts\";",
+                  "const attempts = Number(pm.collectionVariables.get(attemptsKey) || 0);",
+                  "if (pm.response.json().languages.every(l => l.status === \"Completed\")) {",
+                  "    pm.collectionVariables.unset(attemptsKey);",
+                  "    pm.test(\"Job completed\", function () { pm.expect(true).to.be.true; });",
+                  "} else if (attempts < 15) {",
+                  "    // Collection runner: wait 2s and re-run this request until the job is done.",
+                  "    // When sending manually, just click Send again in a few seconds.",
+                  "    pm.collectionVariables.set(attemptsKey, attempts + 1);",
+                  "    setTimeout(function () {}, 2000);",
+                  "    pm.execution.setNextRequest(pm.info.requestId);",
+                  "} else {",
+                  "    pm.collectionVariables.unset(attemptsKey);",
+                  "    pm.test(\"Job completed within 30s\", function () { pm.expect.fail(\"still pending\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Download dubbed video",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/{{video_id}}/download/mp4?language=it-IT",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                "{{video_id}}",
+                "download",
+                "mp4"
+              ],
+              "query": [
+                {
+                  "key": "language",
+                  "value": "it-IT"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 302\", function () {",
+                  "    pm.response.to.have.status(302);",
+                  "});",
+                  "pm.test(\"Location points at the renamed blob copy\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.match(/^https?:\\/\\//);",
+                  "});",
+                  "console.log(\"Download URL:\", pm.response.headers.get(\"Location\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "List videos",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "type": "apikey",
+        "apikey": [
+          {
+            "key": "key",
+            "value": "X-API-Key",
+            "type": "string"
+          },
+          {
+            "key": "value",
+            "value": "{{lingopal_api_key}}",
+            "type": "string"
+          },
+          {
+            "key": "in",
+            "value": "header",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "03 - Lingopal - Transcription & Translation",
+      "description": "",
+      "item": [
+        {
+          "name": "1. Get upload URL",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/uploads/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "uploads",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.collectionVariables.set(\"upload_url\", body.upload_url);",
+                  "pm.collectionVariables.set(\"source_url\", body.source_url);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Upload file (PUT)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "video/mp4"
+              }
+            ],
+            "url": {
+              "raw": "{{upload_url}}",
+              "host": [
+                "{{upload_url}}"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "fake-video-bytes"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Create subtitle job",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/subtitles/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "subtitles",
+                ""
+              ]
+            },
+            "description": "Transcription: one language (the source). Translation: several target languages. Defaults to en-US if omitted.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"postman-subs-{{$timestamp}}\",\n  \"source_url\": \"{{source_url}}\",\n  \"languages\": \"en-US,es-ES\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.collectionVariables.set(\"subtitle_id\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Get subtitle status (poll)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/subtitles/{{subtitle_id}}/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "subtitles",
+                "{{subtitle_id}}",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const attemptsKey = \"subtitle_poll_attempts\";",
+                  "const attempts = Number(pm.collectionVariables.get(attemptsKey) || 0);",
+                  "if (pm.response.json().languages.every(l => l.status === \"Completed\")) {",
+                  "    pm.collectionVariables.unset(attemptsKey);",
+                  "    pm.test(\"Job completed\", function () { pm.expect(true).to.be.true; });",
+                  "} else if (attempts < 15) {",
+                  "    // Collection runner: wait 2s and re-run this request until the job is done.",
+                  "    // When sending manually, just click Send again in a few seconds.",
+                  "    pm.collectionVariables.set(attemptsKey, attempts + 1);",
+                  "    setTimeout(function () {}, 2000);",
+                  "    pm.execution.setNextRequest(pm.info.requestId);",
+                  "} else {",
+                  "    pm.collectionVariables.unset(attemptsKey);",
+                  "    pm.test(\"Job completed within 30s\", function () { pm.expect.fail(\"still pending\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Download transcription (vtt)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/subtitles/{{subtitle_id}}/download/vtt?language=en-US",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "subtitles",
+                "{{subtitle_id}}",
+                "download",
+                "vtt"
+              ],
+              "query": [
+                {
+                  "key": "language",
+                  "value": "en-US"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 302\", function () {",
+                  "    pm.response.to.have.status(302);",
+                  "});",
+                  "pm.test(\"Location points at the renamed blob copy\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.match(/^https?:\\/\\//);",
+                  "});",
+                  "console.log(\"Download URL:\", pm.response.headers.get(\"Location\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "6. Download translation (srt)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/subtitles/{{subtitle_id}}/download/srt?language=es-ES",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "subtitles",
+                "{{subtitle_id}}",
+                "download",
+                "srt"
+              ],
+              "query": [
+                {
+                  "key": "language",
+                  "value": "es-ES"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 302\", function () {",
+                  "    pm.response.to.have.status(302);",
+                  "});",
+                  "pm.test(\"Location points at the renamed blob copy\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Location\")).to.match(/^https?:\\/\\//);",
+                  "});",
+                  "console.log(\"Download URL:\", pm.response.headers.get(\"Location\"));"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "7. List subtitle jobs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/subtitles/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "subtitles",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "type": "apikey",
+        "apikey": [
+          {
+            "key": "key",
+            "value": "X-API-Key",
+            "type": "string"
+          },
+          {
+            "key": "value",
+            "value": "{{lingopal_api_key}}",
+            "type": "string"
+          },
+          {
+            "key": "in",
+            "value": "header",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "04 - Lingopal - Error cases",
+      "description": "",
+      "item": [
+        {
+          "name": "Missing API key → 403",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                ""
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", function () {",
+                  "    pm.response.to.have.status(403);",
+                  "});",
+                  "pm.test(\"detail is Not authenticated\", function () {",
+                  "    pm.expect(pm.response.json().detail).to.eql(\"Not authenticated\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid API key → 401",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "lp_invalid"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                ""
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test(\"detail is Invalid API key\", function () {",
+                  "    pm.expect(pm.response.json().detail).to.eql(\"Invalid API key\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Camb.AI key on Lingopal → 401",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{cambai_api_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                ""
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test(\"detail is Invalid API key\", function () {",
+                  "    pm.expect(pm.response.json().detail).to.eql(\"Invalid API key\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create video without name → 422",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"languages\": \"en-US\",\n  \"source_url\": \"https://example.com/v.mp4\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 422\", function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});",
+                  "pm.test(\"detail is 'name' and 'languages' are required\", function () {",
+                  "    pm.expect(pm.response.json().detail).to.eql(\"'name' and 'languages' are required\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create video without source → 400",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"no-source\",\n  \"languages\": \"en-US\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"detail is 'file' or 'source_url' required\", function () {",
+                  "    pm.expect(pm.response.json().detail).to.eql(\"'file' or 'source_url' required\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create subtitles without source → 400",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/subtitles/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "subtitles",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"languages\": \"en-US\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"detail is 'file' or 'source_url' required\", function () {",
+                  "    pm.expect(pm.response.json().detail).to.eql(\"'file' or 'source_url' required\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create job (for early download)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                ""
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"early-{{$timestamp}}\",\n  \"languages\": \"en-US\",\n  \"source_url\": \"https://example.com/v.mp4\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.collectionVariables.set(\"pending_video_id\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Download before completion → 400",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/{{pending_video_id}}/download/mp4",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                "{{pending_video_id}}",
+                "download",
+                "mp4"
+              ]
+            },
+            "description": "Send right after the previous request (the job takes ~10s)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"detail is Job not completed\", function () {",
+                  "    pm.expect(pm.response.json().detail).to.eql(\"Job not completed\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "Unknown video status → 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/video_unknown/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                "video_unknown",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"detail is Video Not Found\", function () {",
+                  "    pm.expect(pm.response.json().detail).to.eql(\"Video Not Found\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown video download → 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/video_unknown/download/mp4",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                "video_unknown",
+                "download",
+                "mp4"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"detail is File Not Found\", function () {",
+                  "    pm.expect(pm.response.json().detail).to.eql(\"File Not Found\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "protocolProfileBehavior": {
+            "followRedirects": false
+          }
+        },
+        {
+          "name": "Unknown subtitle status → 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/subtitles/subtitle_unknown/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "subtitles",
+                "subtitle_unknown",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get upload URL (not uploaded)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/uploads/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "uploads",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.collectionVariables.set(\"empty_source_url\", pm.response.json().source_url);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Source before upload → 400",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{empty_source_url}}",
+              "host": [
+                "{{empty_source_url}}"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"detail is File not yet uploaded\", function () {",
+                  "    pm.expect(pm.response.json().detail).to.eql(\"File not yet uploaded\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "PUT unknown upload → 404",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/v1/uploads/upload_unknown",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "uploads",
+                "upload_unknown"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "bytes"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"detail is Upload ID not found\", function () {",
+                  "    pm.expect(pm.response.json().detail).to.eql(\"Upload ID not found\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "type": "apikey",
+        "apikey": [
+          {
+            "key": "key",
+            "value": "X-API-Key",
+            "type": "string"
+          },
+          {
+            "key": "value",
+            "value": "{{lingopal_api_key}}",
+            "type": "string"
+          },
+          {
+            "key": "in",
+            "value": "header",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "05 - Camb.AI - Dubbing",
+      "description": "",
+      "item": [
+        {
+          "name": "1. Create dub job",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/dub",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "dub"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"video_url\": \"https://stmkiouk.blob.core.windows.net/mkbrain-upload-folder/pesi_duration_1_minute.mp4\",\n  \"source_language\": 1,\n  \"target_languages\": [\n    54,\n    76\n  ],\n  \"project_name\": \"postman-dub-{{$timestamp}}\",\n  \"project_description\": \"Dubbing scenario from Postman\",\n  \"ai_optimization\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.collectionVariables.set(\"cambai_task_id\", pm.response.json().task_id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Get dub status (poll)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/dub/{{cambai_task_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "dub",
+                "{{cambai_task_id}}"
+              ]
+            },
+            "description": "PENDING until done (~10s), then SUCCESS with run_id."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.json().status === \"SUCCESS\") {",
+                  "    pm.collectionVariables.set(\"cambai_run_id\", pm.response.json().run_id);",
+                  "}",
+                  "const attemptsKey = \"dub_poll_attempts\";",
+                  "const attempts = Number(pm.collectionVariables.get(attemptsKey) || 0);",
+                  "if (pm.response.json().status === \"SUCCESS\") {",
+                  "    pm.collectionVariables.unset(attemptsKey);",
+                  "    pm.test(\"Job completed\", function () { pm.expect(true).to.be.true; });",
+                  "} else if (attempts < 15) {",
+                  "    // Collection runner: wait 2s and re-run this request until the job is done.",
+                  "    // When sending manually, just click Send again in a few seconds.",
+                  "    pm.collectionVariables.set(attemptsKey, attempts + 1);",
+                  "    setTimeout(function () {}, 2000);",
+                  "    pm.execution.setNextRequest(pm.info.requestId);",
+                  "} else {",
+                  "    pm.collectionVariables.unset(attemptsKey);",
+                  "    pm.test(\"Job completed within 30s\", function () { pm.expect.fail(\"still pending\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Get dub result",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/dub-result/{{cambai_run_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "dub-result",
+                "{{cambai_run_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Has video, audio and transcript\", function () {",
+                  "    pm.expect(body.video_url).to.be.a(\"string\");",
+                  "    pm.expect(body.audio_url).to.be.a(\"string\");",
+                  "    pm.expect(body.transcript).to.be.an(\"array\").that.is.not.empty;",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "type": "apikey",
+        "apikey": [
+          {
+            "key": "key",
+            "value": "x-api-key",
+            "type": "string"
+          },
+          {
+            "key": "value",
+            "value": "{{cambai_api_key}}",
+            "type": "string"
+          },
+          {
+            "key": "in",
+            "value": "header",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "06 - Camb.AI - Translation",
+      "description": "",
+      "item": [
+        {
+          "name": "1. Create dub job",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/dub",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "dub"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"video_url\": \"https://stmkiouk.blob.core.windows.net/mkbrain-upload-folder/pesi_duration_1_minute.mp4\",\n  \"source_language\": 1,\n  \"target_languages\": [\n    54,\n    76\n  ],\n  \"project_name\": \"postman-dub-{{$timestamp}}\",\n  \"project_description\": \"Dubbing scenario from Postman\",\n  \"ai_optimization\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.collectionVariables.set(\"cambai_task_id\", pm.response.json().task_id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Get dub status (poll)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/dub/{{cambai_task_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "dub",
+                "{{cambai_task_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.json().status === \"SUCCESS\") {",
+                  "    pm.collectionVariables.set(\"cambai_run_id\", pm.response.json().run_id);",
+                  "}",
+                  "const attemptsKey = \"translation_poll_attempts\";",
+                  "const attempts = Number(pm.collectionVariables.get(attemptsKey) || 0);",
+                  "if (pm.response.json().status === \"SUCCESS\") {",
+                  "    pm.collectionVariables.unset(attemptsKey);",
+                  "    pm.test(\"Job completed\", function () { pm.expect(true).to.be.true; });",
+                  "} else if (attempts < 15) {",
+                  "    // Collection runner: wait 2s and re-run this request until the job is done.",
+                  "    // When sending manually, just click Send again in a few seconds.",
+                  "    pm.collectionVariables.set(attemptsKey, attempts + 1);",
+                  "    setTimeout(function () {}, 2000);",
+                  "    pm.execution.setNextRequest(pm.info.requestId);",
+                  "} else {",
+                  "    pm.collectionVariables.unset(attemptsKey);",
+                  "    pm.test(\"Job completed within 30s\", function () { pm.expect.fail(\"still pending\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Transcript raw (vtt)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/transcript/{{cambai_run_id}}/fr?format_type=vtt&data_type=raw",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "transcript",
+                "{{cambai_run_id}}",
+                "fr"
+              ],
+              "query": [
+                {
+                  "key": "format_type",
+                  "value": "vtt"
+                },
+                {
+                  "key": "data_type",
+                  "value": "raw"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Body is WebVTT\", function () {",
+                  "    pm.expect(pm.response.text()).to.match(/^WEBVTT/);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Transcript raw (srt)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/transcript/{{cambai_run_id}}/es?format_type=srt&data_type=raw",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "transcript",
+                "{{cambai_run_id}}",
+                "es"
+              ],
+              "query": [
+                {
+                  "key": "format_type",
+                  "value": "srt"
+                },
+                {
+                  "key": "data_type",
+                  "value": "raw"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Transcript raw (txt)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/transcript/{{cambai_run_id}}/de?format_type=txt",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "transcript",
+                "{{cambai_run_id}}",
+                "de"
+              ],
+              "query": [
+                {
+                  "key": "format_type",
+                  "value": "txt"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. Transcript as file URL",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/transcript/{{cambai_run_id}}/fr?format_type=srt&data_type=file",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "transcript",
+                "{{cambai_run_id}}",
+                "fr"
+              ],
+              "query": [
+                {
+                  "key": "format_type",
+                  "value": "srt"
+                },
+                {
+                  "key": "data_type",
+                  "value": "file"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Returns a blob URL\", function () {",
+                  "    pm.expect(pm.response.json()).to.match(/^https?:\\/\\//);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "type": "apikey",
+        "apikey": [
+          {
+            "key": "key",
+            "value": "x-api-key",
+            "type": "string"
+          },
+          {
+            "key": "value",
+            "value": "{{cambai_api_key}}",
+            "type": "string"
+          },
+          {
+            "key": "in",
+            "value": "header",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "07 - Camb.AI - Transcription",
+      "description": "",
+      "item": [
+        {
+          "name": "1. Create transcription (media_url)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/transcribe",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "transcribe"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "language",
+                  "value": "1",
+                  "type": "text"
+                },
+                {
+                  "key": "media_url",
+                  "value": "https://stmkiouk.blob.core.windows.net/mkbrain-upload-folder/pesi_duration_1_minute.mp4",
+                  "type": "text"
+                },
+                {
+                  "key": "project_name",
+                  "value": "postman-transcribe-{{$timestamp}}",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.collectionVariables.set(\"cambai_task_id\", pm.response.json().task_id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Get transcription status (poll)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/transcribe/{{cambai_task_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "transcribe",
+                "{{cambai_task_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "if (pm.response.json().status === \"SUCCESS\") {",
+                  "    pm.collectionVariables.set(\"cambai_run_id\", pm.response.json().run_id);",
+                  "}",
+                  "const attemptsKey = \"transcribe_poll_attempts\";",
+                  "const attempts = Number(pm.collectionVariables.get(attemptsKey) || 0);",
+                  "if (pm.response.json().status === \"SUCCESS\") {",
+                  "    pm.collectionVariables.unset(attemptsKey);",
+                  "    pm.test(\"Job completed\", function () { pm.expect(true).to.be.true; });",
+                  "} else if (attempts < 15) {",
+                  "    // Collection runner: wait 2s and re-run this request until the job is done.",
+                  "    // When sending manually, just click Send again in a few seconds.",
+                  "    pm.collectionVariables.set(attemptsKey, attempts + 1);",
+                  "    setTimeout(function () {}, 2000);",
+                  "    pm.execution.setNextRequest(pm.info.requestId);",
+                  "} else {",
+                  "    pm.collectionVariables.unset(attemptsKey);",
+                  "    pm.test(\"Job completed within 30s\", function () { pm.expect.fail(\"still pending\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Get transcription result",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/transcription-result/{{cambai_run_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "transcription-result",
+                "{{cambai_run_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Returns segments\", function () {",
+                  "    pm.expect(pm.response.json().transcript).to.be.an(\"array\").with.lengthOf(3);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Get result with word timestamps",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/transcription-result/{{cambai_run_id}}?word_level_timestamps=true",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "transcription-result",
+                "{{cambai_run_id}}"
+              ],
+              "query": [
+                {
+                  "key": "word_level_timestamps",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"Segments carry words\", function () {",
+                  "    pm.response.json().transcript.forEach(s => pm.expect(s.words).to.be.an(\"array\").that.is.not.empty);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "type": "apikey",
+        "apikey": [
+          {
+            "key": "key",
+            "value": "x-api-key",
+            "type": "string"
+          },
+          {
+            "key": "value",
+            "value": "{{cambai_api_key}}",
+            "type": "string"
+          },
+          {
+            "key": "in",
+            "value": "header",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "08 - Camb.AI - Error cases",
+      "description": "",
+      "item": [
+        {
+          "name": "Missing API key → 422",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/dub/any_task",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "dub",
+                "any_task"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 422\", function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});",
+                  "pm.test(\"detail says field required\", function () {",
+                  "    pm.expect(pm.response.json().detail[0].msg).to.eql(\"field required\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid API key → 422",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "cb_invalid"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/apis/dub/any_task",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "dub",
+                "any_task"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 422\", function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});",
+                  "pm.test(\"detail says invalid api key\", function () {",
+                  "    pm.expect(pm.response.json().detail[0].msg).to.eql(\"invalid api key\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lingopal key on Camb.AI → 422",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-api-key",
+                "value": "{{lingopal_api_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/apis/dub/any_task",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "dub",
+                "any_task"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 422\", function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Dub without video_url → 422",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/dub",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "dub"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"target_languages\": [\n    76\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 422\", function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Transcribe without media → 422",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/transcribe",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "transcribe"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "language",
+                  "value": "1",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 422\", function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Transcribe without language → 422",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/transcribe",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "transcribe"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "media_url",
+                  "value": "https://example.com/a.mp4",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 422\", function () {",
+                  "    pm.response.to.have.status(422);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown dub task → 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/dub/dub_unknown",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "dub",
+                "dub_unknown"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"detail is Task not found\", function () {",
+                  "    pm.expect(pm.response.json().detail).to.eql(\"Task not found\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown run → 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/dub-result/999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "dub-result",
+                "999999"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"detail is Run not found\", function () {",
+                  "    pm.expect(pm.response.json().detail).to.eql(\"Run not found\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown transcription run → 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/transcription-result/999999",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "transcription-result",
+                "999999"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create dub (for early status)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/dub",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "dub"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"video_url\": \"https://stmkiouk.blob.core.windows.net/mkbrain-upload-folder/pesi_duration_1_minute.mp4\",\n  \"source_language\": 1,\n  \"target_languages\": [\n    54,\n    76\n  ],\n  \"project_name\": \"postman-dub-{{$timestamp}}\",\n  \"project_description\": \"Dubbing scenario from Postman\",\n  \"ai_optimization\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.collectionVariables.set(\"cambai_task_id\", pm.response.json().task_id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Status while pending has no run_id",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/apis/dub/{{cambai_task_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "apis",
+                "dub",
+                "{{cambai_task_id}}"
+              ]
+            },
+            "description": "Send right after the previous request (the job takes ~10s)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test(\"PENDING without run_id\", function () {",
+                  "    pm.expect(pm.response.json()).to.eql({status: \"PENDING\"});",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "type": "apikey",
+        "apikey": [
+          {
+            "key": "key",
+            "value": "x-api-key",
+            "type": "string"
+          },
+          {
+            "key": "value",
+            "value": "{{cambai_api_key}}",
+            "type": "string"
+          },
+          {
+            "key": "in",
+            "value": "header",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "09 - Azure - Dubbing (mk-brain video translation)",
+      "description": "Azure Speech video translation as mk-brain calls it: create translation -> poll -> create iteration -> poll -> read translatedAudioFileUrl -> delete. Point mk-brain at the mock by overriding its Azure endpoint with {{baseUrl}}. Server-side knobs: AZURE_TRANSLATION_PROCESSING_TIME, AZURE_ITERATION_PROCESSING_TIME, AZURE_FAIL_TARGET_LOCALES, AZURE_FAIL_STAGE, AZURE_THROTTLE_RATE.",
+      "item": [
+        {
+          "name": "1. Create translation",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Operation-Id",
+                "value": "{{azure_translation_op}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations/{{azure_translation_id}}?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations",
+                "{{azure_translation_id}}?api-version=2025-05-20"
+              ]
+            },
+            "description": "Same body mk-brain's AzureVideoTranslator sends: one audio chunk per translation. Pre-request script generates fresh ids.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"displayName\": \"Translation en-US to fr-FR\",\n  \"description\": \"Video translation from en-US to fr-FR\",\n  \"input\": {\n    \"audioFileUrl\": \"https://stmkiouk.blob.core.windows.net/mkbrain-upload-folder/pesi_duration_1_minute.mp4\",\n    \"videoFileUrl\": null,\n    \"sourceLocale\": \"en-US\",\n    \"targetLocale\": \"fr-FR\",\n    \"voiceKind\": \"PlatformVoice\",\n    \"speakerCount\": null\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const stamp = Date.now() + \"\" + Math.floor(Math.random() * 1000);",
+                  "pm.collectionVariables.set(\"azure_translation_id\", \"trans-postman-\" + stamp);",
+                  "pm.collectionVariables.set(\"azure_iteration_id\", \"iter-postman-\" + stamp);",
+                  "pm.collectionVariables.set(\"azure_translation_op\", \"optrans\" + stamp);",
+                  "pm.collectionVariables.set(\"azure_iteration_op\", \"opiter\" + stamp);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test(\"Translation is NotStarted\", function () {",
+                  "    pm.expect(pm.response.json().status).to.eql(\"NotStarted\");",
+                  "});",
+                  "pm.test(\"Operation-Location header is set\", function () {",
+                  "    pm.expect(pm.response.headers.get(\"Operation-Location\")).to.include(\"/videotranslation/operations/\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Get translation status (poll)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations/{{azure_translation_id}}?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations",
+                "{{azure_translation_id}}?api-version=2025-05-20"
+              ]
+            },
+            "description": "NotStarted -> Running -> Succeeded (~6s with default settings)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const attemptsKey = \"azure_translation_poll_attempts\";",
+                  "const attempts = Number(pm.collectionVariables.get(attemptsKey) || 0);",
+                  "if (pm.response.json().status === \"Succeeded\") {",
+                  "    pm.collectionVariables.unset(attemptsKey);",
+                  "    pm.test(\"Job completed\", function () { pm.expect(true).to.be.true; });",
+                  "} else if (attempts < 15) {",
+                  "    // Collection runner: wait 2s and re-run this request until the job is done.",
+                  "    // When sending manually, just click Send again in a few seconds.",
+                  "    pm.collectionVariables.set(attemptsKey, attempts + 1);",
+                  "    setTimeout(function () {}, 2000);",
+                  "    pm.execution.setNextRequest(pm.info.requestId);",
+                  "} else {",
+                  "    pm.collectionVariables.unset(attemptsKey);",
+                  "    pm.test(\"Job completed within 30s\", function () { pm.expect.fail(\"still pending\"); });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Get operation status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/operations/{{azure_translation_op}}?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "operations",
+                "{{azure_translation_op}}?api-version=2025-05-20"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Create iteration",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Operation-Id",
+                "value": "{{azure_iteration_op}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations/{{azure_translation_id}}/iterations/{{azure_iteration_id}}?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations",
+                "{{azure_translation_id}}",
+                "iterations",
+                "{{azure_iteration_id}}?api-version=2025-05-20"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Iteration for translation to fr-FR\",\n  \"input\": {\n    \"exportSubtitleInVideo\": false,\n    \"subtitleMaxCharCountPerSegment\": 50,\n    \"webvttFile\": null\n  },\n  \"advancedInput\": {\n    \"profileName\": \"HighFidelityPersonalVoice\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Get iteration status (poll)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations/{{azure_translation_id}}/iterations/{{azure_iteration_id}}?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations",
+                "{{azure_translation_id}}",
+                "iterations",
+                "{{azure_iteration_id}}?api-version=2025-05-20"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "const attemptsKey = \"azure_iteration_poll_attempts\";",
+                  "const attempts = Number(pm.collectionVariables.get(attemptsKey) || 0);",
+                  "if (pm.response.json().status === \"Succeeded\") {",
+                  "    pm.collectionVariables.unset(attemptsKey);",
+                  "    pm.test(\"Job completed\", function () { pm.expect(true).to.be.true; });",
+                  "} else if (attempts < 15) {",
+                  "    // Collection runner: wait 2s and re-run this request until the job is done.",
+                  "    // When sending manually, just click Send again in a few seconds.",
+                  "    pm.collectionVariables.set(attemptsKey, attempts + 1);",
+                  "    setTimeout(function () {}, 2000);",
+                  "    pm.execution.setNextRequest(pm.info.requestId);",
+                  "} else {",
+                  "    pm.collectionVariables.unset(attemptsKey);",
+                  "    pm.test(\"Job completed within 30s\", function () { pm.expect.fail(\"still pending\"); });",
+                  "}",
+                  "if (pm.response.json().status === \"Succeeded\") {",
+                  "    const result = pm.response.json().result;",
+                  "    pm.test(\"Translated audio echoes the input chunk\", function () {",
+                  "        pm.expect(result.translatedAudioFileUrl).to.include(\"pesi_duration_1_minute.mp4\");",
+                  "    });",
+                  "    pm.test(\"Subtitle URLs are present\", function () {",
+                  "        pm.expect(result.targetLocaleSubtitleWebvttFileUrl).to.be.a(\"string\");",
+                  "        pm.expect(result.sourceLocaleSubtitleWebvttFileUrl).to.be.a(\"string\");",
+                  "    });",
+                  "    console.log(\"Iteration result:\", JSON.stringify(result, null, 2));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. List iterations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations/{{azure_translation_id}}/iterations?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations",
+                "{{azure_translation_id}}",
+                "iterations?api-version=2025-05-20"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. List translations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations?api-version=2025-05-20"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. Create translation with auto first iteration",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Operation-Id",
+                "value": "{{azure_translation_op}}auto"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations/{{azure_translation_id}}-auto?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations",
+                "{{azure_translation_id}}-auto?api-version=2025-05-20"
+              ]
+            },
+            "description": "Documented Azure flow (not used by mk-brain): the first iteration starts with the translation.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"displayName\": \"Auto first iteration\",\n  \"input\": {\n    \"videoFileUrl\": \"https://stmkiouk.blob.core.windows.net/mkbrain-upload-folder/pesi_duration_1_minute.mp4\",\n    \"sourceLocale\": \"en-US\",\n    \"targetLocale\": \"es-ES\",\n    \"voiceKind\": \"PlatformVoice\",\n    \"autoCreateFirstIteration\": true,\n    \"firstIterationInput\": {\n      \"subtitleFontSize\": 10\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "9. Delete translation",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations/{{azure_translation_id}}?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations",
+                "{{azure_translation_id}}?api-version=2025-05-20"
+              ]
+            },
+            "description": "mk-brain deletes every translation when the batch ends."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "10. Get deleted translation -> 204",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations/{{azure_translation_id}}?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations",
+                "{{azure_translation_id}}?api-version=2025-05-20"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "type": "apikey",
+        "apikey": [
+          {
+            "key": "key",
+            "value": "Ocp-Apim-Subscription-Key",
+            "type": "string"
+          },
+          {
+            "key": "value",
+            "value": "{{azure_api_key}}",
+            "type": "string"
+          },
+          {
+            "key": "in",
+            "value": "header",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "10 - Azure - Error cases",
+      "description": "",
+      "item": [
+        {
+          "name": "Missing subscription key -> 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations?api-version=2025-05-20"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test(\"Azure error 401\", function () {",
+                  "    const error = pm.response.json().error;",
+                  "    pm.expect(error.code).to.eql(\"401\");",
+                  "    pm.expect(error.message).to.include(\"missing subscription key\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid subscription key -> 401",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Ocp-Apim-Subscription-Key",
+                "value": "az_invalid"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations?api-version=2025-05-20"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test(\"Azure error 401\", function () {",
+                  "    const error = pm.response.json().error;",
+                  "    pm.expect(error.code).to.eql(\"401\");",
+                  "    pm.expect(error.message).to.include(\"invalid subscription key\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lingopal key on Azure -> 401",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Ocp-Apim-Subscription-Key",
+                "value": "{{lingopal_api_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations?api-version=2025-05-20"
+              ]
+            },
+            "description": "",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});",
+                  "pm.test(\"Azure error 401\", function () {",
+                  "    const error = pm.response.json().error;",
+                  "    pm.expect(error.code).to.eql(\"401\");",
+                  "    pm.expect(error.message).to.include(\"invalid subscription key\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Missing api-version -> 400",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"Azure error BadRequest\", function () {",
+                  "    const error = pm.response.json().error;",
+                  "    pm.expect(error.code).to.eql(\"BadRequest\");",
+                  "    pm.expect(error.message).to.include(\"api-version\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Missing Operation-Id -> 400",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations/err-no-op?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations",
+                "err-no-op?api-version=2025-05-20"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"displayName\": \"Translation en-US to fr-FR\",\n  \"description\": \"Video translation from en-US to fr-FR\",\n  \"input\": {\n    \"audioFileUrl\": \"https://stmkiouk.blob.core.windows.net/mkbrain-upload-folder/pesi_duration_1_minute.mp4\",\n    \"videoFileUrl\": null,\n    \"sourceLocale\": \"en-US\",\n    \"targetLocale\": \"fr-FR\",\n    \"voiceKind\": \"PlatformVoice\",\n    \"speakerCount\": null\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"Azure error BadRequest\", function () {",
+                  "    const error = pm.response.json().error;",
+                  "    pm.expect(error.code).to.eql(\"BadRequest\");",
+                  "    pm.expect(error.message).to.include(\"Operation-Id header is required\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Audio and video both set -> 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Operation-Id",
+                "value": "operrboth"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations/err-both?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations",
+                "err-both?api-version=2025-05-20"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"input\": {\n    \"audioFileUrl\": \"https://stmkiouk.blob.core.windows.net/mkbrain-upload-folder/pesi_duration_1_minute.mp4\",\n    \"videoFileUrl\": \"https://stmkiouk.blob.core.windows.net/mkbrain-upload-folder/pesi_duration_1_minute.mp4\",\n    \"sourceLocale\": \"en-US\",\n    \"targetLocale\": \"fr-FR\",\n    \"voiceKind\": \"PlatformVoice\",\n    \"speakerCount\": null\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"Azure error BadRequest\", function () {",
+                  "    const error = pm.response.json().error;",
+                  "    pm.expect(error.code).to.eql(\"BadRequest\");",
+                  "    pm.expect(error.message).to.include(\"Exactly one of videoFileUrl or audioFileUrl\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Invalid voiceKind -> 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Operation-Id",
+                "value": "operrvoice"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations/err-voice?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations",
+                "err-voice?api-version=2025-05-20"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"input\": {\n    \"audioFileUrl\": \"https://stmkiouk.blob.core.windows.net/mkbrain-upload-folder/pesi_duration_1_minute.mp4\",\n    \"videoFileUrl\": null,\n    \"sourceLocale\": \"en-US\",\n    \"targetLocale\": \"fr-FR\",\n    \"voiceKind\": \"RobotVoice\",\n    \"speakerCount\": null\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"Azure error BadRequest\", function () {",
+                  "    const error = pm.response.json().error;",
+                  "    pm.expect(error.code).to.eql(\"BadRequest\");",
+                  "    pm.expect(error.message).to.include(\"voiceKind\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create translation (for early iteration)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Operation-Id",
+                "value": "{{azure_translation_op}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations/{{azure_translation_id}}?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations",
+                "{{azure_translation_id}}?api-version=2025-05-20"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"displayName\": \"Translation en-US to fr-FR\",\n  \"description\": \"Video translation from en-US to fr-FR\",\n  \"input\": {\n    \"audioFileUrl\": \"https://stmkiouk.blob.core.windows.net/mkbrain-upload-folder/pesi_duration_1_minute.mp4\",\n    \"videoFileUrl\": null,\n    \"sourceLocale\": \"en-US\",\n    \"targetLocale\": \"fr-FR\",\n    \"voiceKind\": \"PlatformVoice\",\n    \"speakerCount\": null\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const stamp = Date.now() + \"\" + Math.floor(Math.random() * 1000);",
+                  "pm.collectionVariables.set(\"azure_translation_id\", \"trans-postman-\" + stamp);",
+                  "pm.collectionVariables.set(\"azure_iteration_id\", \"iter-postman-\" + stamp);",
+                  "pm.collectionVariables.set(\"azure_translation_op\", \"optrans\" + stamp);",
+                  "pm.collectionVariables.set(\"azure_iteration_op\", \"opiter\" + stamp);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Iteration before translation succeeds -> 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Operation-Id",
+                "value": "{{azure_iteration_op}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations/{{azure_translation_id}}/iterations/{{azure_iteration_id}}?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations",
+                "{{azure_translation_id}}",
+                "iterations",
+                "{{azure_iteration_id}}?api-version=2025-05-20"
+              ]
+            },
+            "description": "Send right after the previous request.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Iteration for translation to fr-FR\",\n  \"input\": {\n    \"exportSubtitleInVideo\": false,\n    \"subtitleMaxCharCountPerSegment\": 50,\n    \"webvttFile\": null\n  },\n  \"advancedInput\": {\n    \"profileName\": \"HighFidelityPersonalVoice\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"Azure error BadRequest\", function () {",
+                  "    const error = pm.response.json().error;",
+                  "    pm.expect(error.code).to.eql(\"BadRequest\");",
+                  "    pm.expect(error.message).to.include(\"can only be created once the translation has succeeded\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Same id, different settings -> 400",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Operation-Id",
+                "value": "{{azure_translation_op}}x"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations/{{azure_translation_id}}?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations",
+                "{{azure_translation_id}}?api-version=2025-05-20"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"input\": {\n    \"audioFileUrl\": \"https://stmkiouk.blob.core.windows.net/mkbrain-upload-folder/pesi_duration_1_minute.mp4\",\n    \"videoFileUrl\": null,\n    \"sourceLocale\": \"en-US\",\n    \"targetLocale\": \"de-DE\",\n    \"voiceKind\": \"PlatformVoice\",\n    \"speakerCount\": null\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});",
+                  "pm.test(\"Azure error BadRequest\", function () {",
+                  "    const error = pm.response.json().error;",
+                  "    pm.expect(error.code).to.eql(\"BadRequest\");",
+                  "    pm.expect(error.message).to.include(\"already exists with different settings\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Iteration on unknown translation -> 404",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Operation-Id",
+                "value": "operrunknown"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations/unknown/iterations/iter-1?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations",
+                "unknown",
+                "iterations",
+                "iter-1?api-version=2025-05-20"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"description\": \"Iteration for translation to fr-FR\",\n  \"input\": {\n    \"exportSubtitleInVideo\": false,\n    \"subtitleMaxCharCountPerSegment\": 50,\n    \"webvttFile\": null\n  },\n  \"advancedInput\": {\n    \"profileName\": \"HighFidelityPersonalVoice\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"Azure error NotFound\", function () {",
+                  "    const error = pm.response.json().error;",
+                  "    pm.expect(error.code).to.eql(\"NotFound\");",
+                  "    pm.expect(error.message).to.include(\"unknown\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown translation -> 204",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/translations/unknown?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "translations",
+                "unknown?api-version=2025-05-20"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown operation -> 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/videotranslation/operations/unknown?api-version=2025-05-20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "videotranslation",
+                "operations",
+                "unknown?api-version=2025-05-20"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"Azure error NotFound\", function () {",
+                  "    const error = pm.response.json().error;",
+                  "    pm.expect(error.code).to.eql(\"NotFound\");",
+                  "    pm.expect(error.message).to.include(\"unknown\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "type": "apikey",
+        "apikey": [
+          {
+            "key": "key",
+            "value": "Ocp-Apim-Subscription-Key",
+            "type": "string"
+          },
+          {
+            "key": "value",
+            "value": "{{azure_api_key}}",
+            "type": "string"
+          },
+          {
+            "key": "in",
+            "value": "header",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    {
+      "name": "11 - Admin & Cleanup",
+      "description": "Run last: inspects and wipes server state, then revokes the user.",
+      "item": [
+        {
+          "name": "Health (job counts)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List all jobs",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "jobs"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete one job",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/jobs/{{video_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "jobs",
+                "{{video_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete unknown job → 404",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/jobs/job_unknown",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "jobs",
+                "job_unknown"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "pm.test(\"detail is Job not found\", function () {",
+                  "    pm.expect(pm.response.json().detail).to.eql(\"Job not found\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Clear all jobs and uploads",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/admin/jobs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "jobs"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Revoke user (delete keys)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/users/{{user_id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "users",
+                "{{user_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Revoked key is rejected → 401",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-API-Key",
+                "value": "{{lingopal_api_key}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/videos/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "videos",
+                ""
+              ]
+            },
+            "description": ""
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", function () {",
+                  "    pm.response.to.have.status(401);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "auth": {
+        "type": "noauth"
+      }
+    },
+    {
+      "name": "12 - Manual - File uploads (select a file first)",
+      "description": "Direct multipart uploads. Postman cannot ship a file inside the collection: open each create request, pick a file in the file field, then send. Not meant for the Collection Runner.",
+      "item": [
+        {
+          "name": "Lingopal",
+          "description": "",
+          "item": [
+            {
+              "name": "Create dubbing job (form-data file)",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/videos/",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "videos",
+                    ""
+                  ]
+                },
+                "description": "Files < 1GB: the file goes in the form. Select a file in the 'file' field first (empty file fields are skipped).",
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "name",
+                      "value": "postman-direct-{{$timestamp}}",
+                      "type": "text"
+                    },
+                    {
+                      "key": "languages",
+                      "value": "de-DE",
+                      "type": "text"
+                    },
+                    {
+                      "key": "burn_subtitles",
+                      "value": "true",
+                      "type": "text"
+                    },
+                    {
+                      "key": "enhance",
+                      "value": "false",
+                      "type": "text"
+                    },
+                    {
+                      "key": "file",
+                      "type": "file",
+                      "src": [],
+                      "description": "Select a video file (< 1GB) before sending"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "const body = pm.response.json();",
+                      "pm.collectionVariables.set(\"video_id\", body.id);",
+                      "pm.test(\"Job is processing\", function () {",
+                      "    pm.expect(body.id).to.match(/^video_/);",
+                      "    body.languages.forEach(l => pm.expect(l.status).to.eql(\"Processing\"));",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Get video status",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/v1/videos/{{video_id}}/",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "v1",
+                    "videos",
+                    "{{video_id}}",
+                    ""
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});"
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "auth": {
+            "type": "apikey",
+            "apikey": [
+              {
+                "key": "key",
+                "value": "X-API-Key",
+                "type": "string"
+              },
+              {
+                "key": "value",
+                "value": "{{lingopal_api_key}}",
+                "type": "string"
+              },
+              {
+                "key": "in",
+                "value": "header",
+                "type": "string"
+              }
+            ]
+          }
+        },
+        {
+          "name": "Camb.AI",
+          "description": "",
+          "item": [
+            {
+              "name": "Create transcription (media_file upload)",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/apis/transcribe",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "apis",
+                    "transcribe"
+                  ]
+                },
+                "description": "Alternative to media_url: select a file in 'media_file'.",
+                "body": {
+                  "mode": "formdata",
+                  "formdata": [
+                    {
+                      "key": "language",
+                      "value": "1",
+                      "type": "text"
+                    },
+                    {
+                      "key": "media_file",
+                      "type": "file",
+                      "src": [],
+                      "description": "Select an audio/video file before sending"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "pm.collectionVariables.set(\"cambai_task_id\", pm.response.json().task_id);"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Get transcription status",
+              "request": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/apis/transcribe/{{cambai_task_id}}",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "apis",
+                    "transcribe",
+                    "{{cambai_task_id}}"
+                  ]
+                },
+                "description": ""
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test(\"Status is 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "if (pm.response.json().status === \"SUCCESS\") {",
+                      "    pm.collectionVariables.set(\"cambai_run_id\", pm.response.json().run_id);",
+                      "}"
+                    ]
+                  }
+                }
+              ]
+            }
+          ],
+          "auth": {
+            "type": "apikey",
+            "apikey": [
+              {
+                "key": "key",
+                "value": "x-api-key",
+                "type": "string"
+              },
+              {
+                "key": "value",
+                "value": "{{cambai_api_key}}",
+                "type": "string"
+              },
+              {
+                "key": "in",
+                "value": "header",
+                "type": "string"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "user_id",
+      "value": ""
+    },
+    {
+      "key": "lingopal_api_key",
+      "value": ""
+    },
+    {
+      "key": "cambai_api_key",
+      "value": ""
+    },
+    {
+      "key": "azure_api_key",
+      "value": ""
+    },
+    {
+      "key": "azure_translation_id",
+      "value": ""
+    },
+    {
+      "key": "azure_iteration_id",
+      "value": ""
+    },
+    {
+      "key": "azure_translation_op",
+      "value": ""
+    },
+    {
+      "key": "azure_iteration_op",
+      "value": ""
+    },
+    {
+      "key": "upload_url",
+      "value": ""
+    },
+    {
+      "key": "source_url",
+      "value": ""
+    },
+    {
+      "key": "upload_id",
+      "value": ""
+    },
+    {
+      "key": "video_id",
+      "value": ""
+    },
+    {
+      "key": "subtitle_id",
+      "value": ""
+    },
+    {
+      "key": "pending_video_id",
+      "value": ""
+    },
+    {
+      "key": "empty_source_url",
+      "value": ""
+    },
+    {
+      "key": "cambai_task_id",
+      "value": ""
+    },
+    {
+      "key": "cambai_run_id",
+      "value": ""
+    }
+  ]
+}
